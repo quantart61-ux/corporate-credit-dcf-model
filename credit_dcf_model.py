@@ -1,8 +1,8 @@
 """
 Corporate Credit Underwriting, Covenant Stress-Testing & DCF Valuation Engine
 
-The model uses the Apex Industrial Systems (APEX) case-study assumptions
-documented in README.md. Monetary figures are in USD millions unless noted.
+The model uses the hypothetical Apex Industrial Systems case-study assumptions
+documented in README.md (not a real company; inputs are illustrative). Monetary figures are in USD millions unless noted.
 """
 
 import pandas as pd
@@ -11,7 +11,7 @@ import pandas as pd
 def get_baseline_inputs() -> dict:
     """Return a fresh copy of the documented APEX operating and market inputs."""
     company = {
-        "name": "Apex Industrial Systems Inc. (NYSE: APEX)",
+        "name": "Apex Industrial Systems Inc. (hypothetical)",
         "revenue_base": 1200.0,
         "ebitda_margin_base": 0.220,
         "da_pct_rev": 0.040,
@@ -397,6 +397,38 @@ def project_credit_deleveraging(
     return pd.DataFrame(rows)
 
 
+def build_sensitivity_matrix(
+    valuation: dict,
+    company: dict,
+    growth_grid: list[float] | None = None,
+    wacc_offsets: tuple[float, ...] = (-0.01, -0.005, 0.0, 0.005, 0.01),
+) -> pd.DataFrame:
+    """Implied share price for each (WACC, terminal growth) pair; "N/M" if g >= WACC."""
+    projection = valuation["projection"]
+    growth_grid = growth_grid or [0.015, 0.020, 0.025, 0.030, 0.035]
+    wacc_grid = [valuation["wacc"] + offset for offset in wacc_offsets]
+    sensitivity = pd.DataFrame(
+        index=[f"WACC {rate:.2%}" for rate in wacc_grid],
+        columns=[f"g = {growth:.2%}" for growth in growth_grid],
+    )
+    for rate in wacc_grid:
+        pv_stage = sum(
+            row["FCFF"] / (1.0 + rate) ** (index + 1)
+            for index, (_, row) in enumerate(projection.iterrows())
+        )
+        for growth in growth_grid:
+            if growth >= rate:
+                sensitivity.loc[f"WACC {rate:.2%}", f"g = {growth:.2%}"] = "N/M"
+                continue
+            terminal_value = projection.iloc[-1]["FCFF"] * (1 + growth) / (rate - growth)
+            pv_terminal = terminal_value / (1 + rate) ** len(projection)
+            equity_value = pv_stage + pv_terminal - valuation["net_debt"]
+            sensitivity.loc[f"WACC {rate:.2%}", f"g = {growth:.2%}"] = (
+                f"${equity_value / company['shares_outstanding']:,.2f}"
+            )
+    return sensitivity
+
+
 def run_corporate_finance_model() -> None:
     """Print the APEX valuation, solvency, covenant, and deleveraging report."""
     inputs = get_baseline_inputs()
@@ -406,7 +438,7 @@ def run_corporate_finance_model() -> None:
     projection = valuation["projection"]
 
     print("=" * 92)
-    print(f"INSTITUTIONAL CREDIT & VALUATION REPORT: {company['name']}")
+    print(f"CREDIT & VALUATION REPORT (HYPOTHETICAL BORROWER): {company['name']}")
     print("=" * 92)
     market_cap = company["shares_outstanding"] * company["current_share_price"]
     total_capital = market_cap + company["total_debt"]
@@ -446,27 +478,7 @@ def run_corporate_finance_model() -> None:
     )
 
     print("--- [PART 1C] IMPLIED SHARE PRICE SENSITIVITY MATRIX (WACC vs. g) ---")
-    wacc_grid = [valuation["wacc"] + offset for offset in (-0.01, -0.005, 0, 0.005, 0.01)]
-    growth_grid = [0.015, 0.020, 0.025, 0.030, 0.035]
-    sensitivity = pd.DataFrame(
-        index=[f"WACC {rate:.2%}" for rate in wacc_grid],
-        columns=[f"g = {growth:.2%}" for growth in growth_grid],
-    )
-    for rate in wacc_grid:
-        pv_stage = sum(
-            row["FCFF"] / (1.0 + rate) ** (index + 1)
-            for index, (_, row) in enumerate(projection.iterrows())
-        )
-        for growth in growth_grid:
-            if growth >= rate:
-                sensitivity.loc[f"WACC {rate:.2%}", f"g = {growth:.2%}"] = "N/M"
-                continue
-            terminal_value = projection.iloc[-1]["FCFF"] * (1 + growth) / (rate - growth)
-            pv_terminal = terminal_value / (1 + rate) ** len(projection)
-            equity_value = pv_stage + pv_terminal - valuation["net_debt"]
-            sensitivity.loc[f"WACC {rate:.2%}", f"g = {growth:.2%}"] = (
-                f"${equity_value / company['shares_outstanding']:,.2f}"
-            )
+    sensitivity = build_sensitivity_matrix(valuation, company)
     print(sensitivity.to_string())
 
     z_score = calculate_altman_z_score(company)
@@ -531,20 +543,20 @@ def run_corporate_finance_model() -> None:
             "Year",
             "Mandatory_Amortization",
             "Cash_Sweep",
-        "Ending_Debt",
+            "Ending_Debt",
             "Ending_Net_Debt",
             "Net_Leverage",
             "DSCR",
         ]
     ].copy()
     for column in (
-    "Mandatory_Amortization",
-    "Cash_Sweep",
-    "Ending_Debt",
-    "Ending_Net_Debt",
+        "Mandatory_Amortization",
+        "Cash_Sweep",
+        "Ending_Debt",
+        "Ending_Net_Debt",
     ):
         deleveraging_display[column] = deleveraging_display[column].map(
-            lambda value: f"${value:,.2f}M"
+            lambda value: f"-${-value:,.2f}M" if value < 0 else f"${value:,.2f}M"
         )
     for column in ("Net_Leverage", "DSCR"):
         deleveraging_display[column] = deleveraging_display[column].map(

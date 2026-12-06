@@ -2,6 +2,7 @@ import pytest
 
 from credit_dcf_model import (
     build_dcf_projection,
+    build_sensitivity_matrix,
     calculate_altman_z_score,
     calculate_credit_metrics,
     calculate_valuation,
@@ -102,3 +103,38 @@ def test_five_year_deleveraging_has_bounded_debt_and_valid_metrics():
     assert (schedule["Ending_Debt"] <= schedule["Beginning_Debt"]).all()
     assert schedule.groupby("Scenario")["Year"].nunique().eq(5).all()
     assert (schedule["DSCR"] > 0.0).all()
+
+
+def test_sensitivity_matrix_center_matches_base_price_and_is_monotonic():
+    inputs = get_baseline_inputs()
+    company = inputs["company"]
+    valuation = calculate_valuation(company, inputs["wacc"])
+    matrix = build_sensitivity_matrix(valuation, company)
+    prices = matrix.map(lambda cell: float(cell.replace("$", "").replace(",", "")))
+
+    assert prices.iloc[2, 2] == pytest.approx(valuation["share_price"], abs=0.01)
+    assert (prices.diff(axis=0).iloc[1:] < 0).all().all()  # higher WACC -> lower price
+    assert (prices.diff(axis=1).iloc[:, 1:] > 0).all().all()  # higher g -> higher price
+
+
+def test_sensitivity_matrix_marks_growth_at_or_above_wacc_not_meaningful():
+    inputs = get_baseline_inputs()
+    company = inputs["company"]
+    valuation = calculate_valuation(company, inputs["wacc"])
+    matrix = build_sensitivity_matrix(valuation, company, growth_grid=[0.02, 0.15])
+
+    assert (matrix["g = 15.00%"] == "N/M").all()
+    assert (matrix["g = 2.00%"] != "N/M").all()
+
+
+def test_input_validation_and_negative_ebitda_breach():
+    with pytest.raises(ValueError, match="positive number of years"):
+        project_credit_deleveraging(years=0)
+    with pytest.raises(ValueError, match="non-negative"):
+        calculate_credit_metrics(capex_flex=-0.1)
+
+    wiped_out = calculate_credit_metrics(revenue_shock=-0.95)
+    assert wiped_out["ebitda"] <= 0.0
+    assert wiped_out["net_leverage"] == float("inf")
+    assert "Net Leverage" in wiped_out["breaches"]
+    assert "Int. Coverage" in wiped_out["breaches"]
