@@ -5,7 +5,33 @@ The model uses the Apex Industrial Systems (APEX) case-study assumptions
 documented in README.md. Monetary figures are in USD millions unless noted.
 """
 
+import math
+from numbers import Real
+
 import pandas as pd
+
+
+def _finite(value, name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(value):
+        raise ValueError(f"{name} must be a finite number, got {value!r}")
+    return float(value)
+
+
+def _checked(inputs: dict | None, default: dict, label: str) -> dict:
+    """Use the case study only when no inputs were given (None); every numeric key must be present and finite."""
+    if inputs is None:
+        return default
+    if not isinstance(inputs, dict):
+        raise ValueError(f"{label} must be a dict")
+    for key, base in default.items():
+        if key not in inputs:
+            raise ValueError(f"{label} is missing {key!r}")
+        if isinstance(base, (int, float)):
+            _finite(inputs[key], f"{label}[{key!r}]")
+    return inputs
+
+
+DEFAULT_COVENANTS = {"max_net_leverage": 3.50, "min_interest_cov": 3.00, "min_dscr": 1.25}
 
 
 def get_baseline_inputs() -> dict:
@@ -42,8 +68,8 @@ def get_baseline_inputs() -> dict:
 def calculate_wacc(company: dict | None = None, wacc_inputs: dict | None = None) -> float:
     """Calculate market-value-weighted WACC using the model's tax convention."""
     inputs = get_baseline_inputs()
-    company = company or inputs["company"]
-    wacc_inputs = wacc_inputs or inputs["wacc"]
+    company = _checked(company, inputs["company"], "company")
+    wacc_inputs = _checked(wacc_inputs, inputs["wacc"], "wacc_inputs")
 
     cost_of_equity = wacc_inputs["rf"] + wacc_inputs["beta_levered"] * wacc_inputs["erp"]
     after_tax_cost_of_debt = wacc_inputs["pretax_cost_of_debt"] * (1.0 - company["tax_rate"])
@@ -63,8 +89,7 @@ def calculate_wacc(company: dict | None = None, wacc_inputs: dict | None = None)
 
 def build_dcf_projection(company: dict | None = None) -> pd.DataFrame:
     """Build the five-year FCFF projection with the documented NWC convention."""
-    if company is None:
-        company = get_baseline_inputs()["company"]
+    company = _checked(company, get_baseline_inputs()["company"], "company")
 
     years = ["FY2026E", "FY2027E", "FY2028E", "FY2029E", "FY2030E"]
     revenue_growth = [0.060, 0.055, 0.048, 0.042, 0.035]
@@ -114,8 +139,8 @@ def calculate_valuation(
 ) -> dict:
     """Return the DCF projection and enterprise-to-equity valuation bridge."""
     inputs = get_baseline_inputs()
-    company = company or inputs["company"]
-    wacc_inputs = wacc_inputs or inputs["wacc"]
+    company = _checked(company, inputs["company"], "company")
+    wacc_inputs = _checked(wacc_inputs, inputs["wacc"], "wacc_inputs")
     wacc = calculate_wacc(company, wacc_inputs)
     terminal_growth = wacc_inputs["terminal_growth"]
     if terminal_growth >= wacc:
@@ -162,8 +187,7 @@ def calculate_valuation(
 
 def calculate_altman_z_score(company: dict | None = None) -> float:
     """Calculate the public manufacturing Altman Z-Score."""
-    if company is None:
-        company = get_baseline_inputs()["company"]
+    company = _checked(company, get_baseline_inputs()["company"], "company")
     ebit = company["revenue_base"] * (
         company["ebitda_margin_base"] - company["da_pct_rev"]
     )
@@ -188,12 +212,13 @@ def calculate_credit_metrics(
 ) -> dict:
     """Calculate operating leverage, CFADS, debt service, and covenant status."""
     inputs = get_baseline_inputs()
-    company = company or inputs["company"]
-    covenants = covenants or {
-        "max_net_leverage": 3.50,
-        "min_interest_cov": 3.00,
-        "min_dscr": 1.25,
-    }
+    company = _checked(company, inputs["company"], "company")
+    covenants = _checked(covenants, DEFAULT_COVENANTS, "covenants")
+    revenue_shock = _finite(revenue_shock, "revenue_shock")
+    rate_shock = _finite(rate_shock, "rate_shock")
+    capex_flex = _finite(capex_flex, "capex_flex")
+    if revenue_shock <= -1.0:
+        raise ValueError("revenue_shock must be above -100% (revenue cannot be zero or negative).")
     if capex_flex < 0:
         raise ValueError("CapEx flexibility must be non-negative.")
 
@@ -277,12 +302,8 @@ def find_covenant_breakeven_shocks(
 ) -> pd.DataFrame:
     """Solve the revenue contraction at which leverage and DSCR first breach."""
     inputs = get_baseline_inputs()
-    company = company or inputs["company"]
-    covenants = covenants or {
-        "max_net_leverage": 3.50,
-        "min_interest_cov": 3.00,
-        "min_dscr": 1.25,
-    }
+    company = _checked(company, inputs["company"], "company")
+    covenants = _checked(covenants, DEFAULT_COVENANTS, "covenants")
     leverage_shock = _solve_monotonic_breakeven(
         lambda shock: calculate_credit_metrics(
             revenue_shock=shock, company=company, covenants=covenants
@@ -323,8 +344,7 @@ def project_credit_deleveraging(
     """Project scheduled amortization and excess-CFADS cash sweep by scenario."""
     if years <= 0:
         raise ValueError("Projection horizon must be a positive number of years.")
-    if company is None:
-        company = get_baseline_inputs()["company"]
+    company = _checked(company, get_baseline_inputs()["company"], "company")
 
     scenarios = [
         {
