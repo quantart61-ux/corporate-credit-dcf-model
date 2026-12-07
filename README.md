@@ -98,3 +98,9 @@ pip install -r requirements.txt
 python credit_dcf_model.py
 python -m pytest -v
 ```
+
+---
+
+## Input validation
+
+All public functions take `None` to mean "use the APEX case study"; anything else is checked: every numeric input must be present and a finite number, `revenue_shock` must be above -100%, and an empty dict is refused instead of being silently replaced by the case study. Before this, `revenue_shock=NaN` produced a "Net Leverage breach" at `inf` while the DSCR covenant (NaN) was reported as compliant. `tests/test_validation.py` covers each case.
