@@ -1,12 +1,12 @@
 # Corporate Credit Underwriting, Covenant Stress-Testing & DCF Valuation Model
 
-An institutional-grade corporate finance modeling and credit risk underwriting framework implemented in Python. Built to bridge **Commercial/Corporate Banking Credit Analysis** (leverage capacity, Debt Service Coverage Ratio, maintenance covenant stress-testing, and Altman Z-Score diagnostics) with **Equity Research Valuation** (Unlevered Discounted Cash Flow, CAPM/WACC derivation, and multi-variable sensitivity matrices).
+A corporate finance modeling and credit risk underwriting framework implemented in Python, run on a hypothetical case study. Built to bridge **Commercial/Corporate Banking Credit Analysis** (leverage capacity, Debt Service Coverage Ratio, maintenance covenant stress-testing, and Altman Z-Score diagnostics) with **Equity Research Valuation** (Unlevered Discounted Cash Flow, CAPM/WACC derivation, and multi-variable sensitivity matrices).
 
 ---
 
 ## 1. Executive Summary & Case Study Parameters
 
-The model evaluates **Apex Industrial Systems Inc. (NYSE: APEX)**, a representative US GAAP mid-cap industrial manufacturing borrower carrying a **$780.0M Senior Secured Term Loan B** facility ($660.0M Net Debt) alongside **$1,200.0M** in baseline FY2025 revenue and **$264.0M** in baseline EBITDA (22.0% margin).
+The model evaluates **Apex Industrial Systems Inc.**, a **hypothetical** mid-cap industrial manufacturing borrower (not a real company; all inputs are illustrative) carrying a **$780.0M Senior Secured Term Loan B** facility ($660.0M Net Debt) alongside **$1,200.0M** in baseline FY2025 revenue and **$264.0M** in baseline EBITDA (22.0% margin).
 
 ### Core Analytical Outputs
 - **Weighted Average Cost of Capital (WACC):** **8.80%** (derived via CAPM with $R_f = 4.25\%$, $\beta_L = 1.20$, $\text{ERP} = 5.25\%$, and an after-tax cost of debt of $4.75\%$).
@@ -100,6 +100,14 @@ python -m pytest -v
 ```
 
 ---
+
+## 7. Scope & Limitations
+
+- All inputs (revenue, margins, debt, share price, WACC inputs, covenant levels) are illustrative and not taken from any filing or real borrower. Outputs show how the model works, not a view on any real company.
+- The terminal value is 75.9% of enterprise value in the base case (from `python credit_dcf_model.py`), so the valuation is highly sensitive to WACC and terminal growth (see the matrix in section 2).
+- The 5-year deleveraging schedule holds EBITDA flat in each scenario, whereas the DCF projection grows revenue. The two modules are not linked.
+- The stress scenarios are hand-picked shocks, not calibrated to historical data.
+- The terminal growth range of 1.5%-3.5% is a guideline; code only enforces `g < WACC`.
 
 ## Input validation
 
