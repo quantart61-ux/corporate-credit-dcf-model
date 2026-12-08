@@ -108,3 +108,7 @@ python -m pytest -v
 - The 5-year deleveraging schedule holds EBITDA flat in each scenario, whereas the DCF projection grows revenue. The two modules are not linked.
 - The stress scenarios are hand-picked shocks, not calibrated to historical data.
 - The terminal growth range of 1.5%-3.5% is a guideline; code only enforces `g < WACC`.
+
+## Input validation
+
+All public functions take `None` to mean "use the APEX case study"; anything else is checked: every numeric input must be present and a finite number, `revenue_shock` must be above -100%, and an empty dict is refused instead of being silently replaced by the case study. Before this, `revenue_shock=NaN` produced a "Net Leverage breach" at `inf` while the DSCR covenant (NaN) was reported as compliant. `tests/test_validation.py` covers each case.
